@@ -361,6 +361,15 @@ fun ScoutApp() {
                             if (operator == null && operators.size > 1) Text("All operators view shows the strongest historical score in each cell.")
                             Text(if (routingRegion != null) "Walking paths © OpenStreetMap contributors"
                                 else "Local connectivity overlay · offline street coverage unavailable")
+                            Panel("Coverage data and sources") {
+                                Text("Map colors show SignalScout measurements saved in this area. Green means promising historical readings; grey means unknown or stale. TRAI’s public maps show indicative user-test results or provider-predicted coverage, not guaranteed live signal strength.")
+                                OutlinedButton(onClick = {
+                                    openGoogle(android.net.Uri.parse("https://anubhav.trai.gov.in/citizen/my-speed/dashboard"))
+                                }) { Text("Explore TRAI network experience") }
+                                OutlinedButton(onClick = {
+                                    openGoogle(android.net.Uri.parse("https://www.trai.gov.in/consumer-info/mobile-coverage-map/service-providers"))
+                                }) { Text("View official operator coverage maps") }
+                            }
                             if (filtered.isEmpty()) Text("Unknown signal coverage here. No cached readings for this region and operator.")
                             filtered.sortedByDescending { it.observed_at }.take(6).forEach { cell ->
                                 Text("${cell.operator} · ${cell.score?.let { "$it/100" } ?: "insufficient"} · ${cell.confidence} · ${cell.observed_at.take(10)}")
