@@ -1,0 +1,14 @@
+backend/.venv/
+backend/.env
+/.local-tools/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+__pycache__/
+.pytest_cache/
+.idea/
+.gradle/
+.kotlin/
+android/local.properties
+android/**/build/
