@@ -16,6 +16,12 @@ fun number(amount: Double, digits: Int = 2): String = "%.${digits}f".format(Loca
 @Composable
 fun NavigationReadout(origin: Point?, target: Point?, route: List<Point>, demo: Boolean) {
     if (origin == null || target == null) return
+    if (!demo && route.size > 1) {
+        val remaining = route.zipWithNext { a, b -> a.distance(b) }.sum()
+        Text("${number(remaining)} km along mapped walking paths")
+        Text("Offline OpenStreetMap route. Check campus gates and path access on the ground.")
+        return
+    }
     if (demo) {
         if (route.size > 1) {
             val remaining = route.zipWithNext { a, b -> a.distance(b) }.sum()

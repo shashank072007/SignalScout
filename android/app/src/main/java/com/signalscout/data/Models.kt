@@ -4,6 +4,7 @@ import kotlinx.serialization.Serializable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.PriorityQueue
 import java.util.TimeZone
 import kotlin.math.*
 
@@ -95,7 +96,7 @@ fun recommend(cells: List<Cell>, origin: Point?, operator: String?): List<Candid
         }.take(20).toList()
 }
 
-/** Small, explicitly synthetic graph. The endpoints must be close to graph nodes. */
+/** Offline walking route. Both endpoints must be close to mapped paths. */
 fun route(region: Region?, start: Point?, end: Point?): List<Point> {
     if (region == null || start == null || end == null) return emptyList()
     val nodes = region.roads
@@ -104,18 +105,24 @@ fun route(region: Region?, start: Point?, end: Point?): List<Point> {
     if (nodes[first].distance(start) > 0.025 || nodes[last].distance(end) > 0.045 || first == last) return emptyList()
     val costs = MutableList(nodes.size) { Double.POSITIVE_INFINITY }
     val previous = MutableList(nodes.size) { -1 }
-    val remaining = nodes.indices.toMutableSet()
+    val links = List(nodes.size) { mutableListOf<Int>() }
+    for ((a, b) in region.edges) {
+        links[a].add(b)
+        links[b].add(a)
+    }
+    val pending = PriorityQueue(compareBy<Pair<Int, Double>> { it.second })
     costs[first] = 0.0
-    while (remaining.isNotEmpty()) {
-        val current = remaining.minByOrNull { costs[it] } ?: break
-        if (!costs[current].isFinite() || current == last) break
-        remaining.remove(current)
-        for (edge in region.edges) {
-            val next = when (current) { edge[0] -> edge[1]; edge[1] -> edge[0]; else -> continue }
-            val cost = costs[current] + nodes[current].distance(nodes[next])
+    pending.add(first to 0.0)
+    while (pending.isNotEmpty()) {
+        val (current, distance) = pending.remove()
+        if (distance != costs[current]) continue
+        if (current == last) break
+        for (next in links[current]) {
+            val cost = distance + nodes[current].distance(nodes[next])
             if (cost < costs[next]) {
                 costs[next] = cost
                 previous[next] = current
+                pending.add(next to cost)
             }
         }
     }

@@ -83,8 +83,13 @@ fun ScoutApp() {
             .filter { operator == null || it.operator == operator }
     }
     val region = selected?.second
+    val routingRegion = activePackages.asSequence().map { it.second }
+        .filter { it.edges.isNotEmpty() }
+        .minByOrNull { origin?.distance(it.center) ?: 0.0 }
     val advice = remember(filtered, origin, operator) { recommend(filtered, origin, operator) }
-    val path = remember(region, origin, target) { route(region, origin, target) }
+    val path by produceState(emptyList<Point>(), routingRegion, origin, target) {
+        value = withContext(Dispatchers.Default) { route(routingRegion, origin, target) }
+    }
     val bytes = cached.sumOf { it.first.bytes }
     val snackbar = remember { SnackbarHostState() }
     val preloadCenter = position?.takeIf { currentFix?.hasAccuracy() == true && currentFix.accuracy <= 100 }?.preloadCenter()
@@ -328,8 +333,8 @@ fun ScoutApp() {
                             Section("Connectivity map", "Cells summarize historical readings. Dots show the underlying samples.")
                             OperatorFilter(operators, operator) { operator = it }
                             Toggle("Follow position", "Keep the map centered as your position updates.", follow) { follow = it }
-                            ScoutMap(Modifier.fillMaxWidth().height(370.dp), region, filtered, samples, origin, path,
-                                currentFix?.accuracy?.takeUnless { demo }, target?.takeUnless { demo }, follow)
+                            ScoutMap(Modifier.fillMaxWidth().height(370.dp), routingRegion ?: region, filtered, samples, origin, path,
+                                currentFix?.accuracy?.takeUnless { demo }, target?.takeUnless { demo || path.isNotEmpty() }, follow)
                             NavigationReadout(origin, target, path, demo)
                             GoogleDirections(target)
                             if (demo && path.size > 1) OutlinedButton(onClick = {
@@ -338,7 +343,7 @@ fun ScoutApp() {
                             }) { Text("Advance demo position") }
                             Text("Green: promising · Yellow: moderate · Red: weak · Grey: insufficient or stale")
                             if (operator == null && operators.size > 1) Text("All operators view shows the strongest historical score in each cell.")
-                            Text(if (region?.nodes?.isNotEmpty() == true) "Campus paths © OpenStreetMap contributors"
+                            Text(if (routingRegion != null) "Walking paths © OpenStreetMap contributors"
                                 else "Local connectivity overlay · offline street coverage unavailable")
                             if (filtered.isEmpty()) Text("Unknown signal coverage here. No cached readings for this region and operator.")
                             filtered.sortedByDescending { it.observed_at }.take(6).forEach { cell ->
@@ -348,7 +353,7 @@ fun ScoutApp() {
                         2 -> {
                             Section("Smart Preload", "Prepare the region while connected, then use the local cache.")
                             if (!demo) Panel("Prepare Google Maps") {
-                                Text("Before going offline, center Google Maps here. Open your profile → Offline maps → Select your own map. Cover roughly 1 km around you and the roads you expect to drive, then tap Download.")
+                                Text("For optional offline driving, download an area covering the full route in Google Maps.")
                                 OutlinedButton(enabled = position != null, onClick = {
                                     position?.let {
                                         openGoogle(android.net.Uri.parse("https://www.google.com/maps/@").buildUpon()
@@ -373,12 +378,13 @@ fun ScoutApp() {
                                     "${number(data.center.lat, 4)}, ${number(data.center.lon, 4)} · refreshed ${iso(row.checkedAt)}"
                                 } ?: "No cached package for this position")
                                 Text("Telemetry: ${region?.observations?.size ?: 0} cached samples")
-                                Text(if (region?.nodes?.isNotEmpty() == true) "Offline map and demo routing: ready"
-                                    else "Offline road map and routing: unavailable")
+                                Text(if (routingRegion != null) "Offline walking paths cached"
+                                    else "No offline walking paths cached")
                                 Text("${number(bytes / 1024.0, 1)} KB · ${cached.size} stored packages")
                                 Button(enabled = origin != null && !simulatedOffline, onClick = {
                                     origin?.let { ScoutWork.preload(context, it, demo, manual = true) }
-                                }) { Text("Download this region") }
+                                }) { Text(if (demo) "Download this region" else "Download nearby 1 km") }
+                                if (!demo) Text("Downloads mapped public walking paths from OpenStreetMap and any available signal readings.")
                                 if (origin == null) Text("Allow location from Home or select the synthetic demo.")
                                 Toggle("Wi-Fi only", "Wait for an eligible Wi-Fi connection.", preferences.wifi) {
                                     update(preferences.copy(wifi = it))
@@ -452,14 +458,14 @@ fun ScoutApp() {
                                             Text("$carrier · ${number(nearest.distance * 1000, 0)} m straight line · historical score ${nearest.cell.score}/100")
                                             Button(onClick = {
                                                 selectTarget(nearest.cell.point)
-                                                openGoogleDirections(nearest.cell.point, if (online) "walking" else "driving")
-                                            }) { Text(if (online) "Walk to candidate in Google Maps" else "Drive to candidate in Google Maps") }
+                                                tab = 1
+                                            }) { Text("Show walking route") }
                                         }
                                     }
-                                    if (!online) Text("Google Maps offline driving requires the full route to be downloaded. Walking directions require internet.")
+                                    if (!online) Text("Walking uses cached OpenStreetMap paths when the destination is reachable.")
                                 }
                             }
-                            Recommendations(advice, { route(region, origin, it.cell.point).isNotEmpty() }) { candidate, showMap ->
+                            Recommendations(advice, { routingRegion != null }) { candidate, showMap ->
                                 selectTarget(candidate.cell.point)
                                 tab = if (showMap) 1 else 3
                             }

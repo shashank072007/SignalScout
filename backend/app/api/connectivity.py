@@ -1,5 +1,7 @@
 import hashlib
 import json
+import time
+import httpx
 from datetime import UTC, datetime, timedelta
 from math import cos, radians
 from typing import Annotated
@@ -15,6 +17,7 @@ from app.database.models import Observation
 from app.schemas.observation import ObservationIn
 from app.services.demo import CENTER, EDGES, NODES, demo_observations
 from app.services.scoring import cells_for, distance_km, recommendations
+from app.services.walking_map import walking_graph
 
 router = APIRouter(prefix="/api")
 Lat = Annotated[float, Query(ge=-90, le=90)]
@@ -109,12 +112,19 @@ def region(request: Request, south: Lat, west: Lon, north: Lat, east: Lon,
 
 @router.get("/regions/download")
 def download(request: Request, latitude: Lat, longitude: Lon,
-             radius_km: Radius = 5, demo: bool = False):
+             radius_km: Radius = 5, demo: bool = False, walking_map: bool = False):
+    if walking_map and (demo or radius_km > 1):
+        raise HTTPException(422, "Live walking maps are limited to a 1 km radius")
     data = nearby_data(request, latitude, longitude, radius_km, None, demo)
-    has_demo_map = demo and distance_km(latitude, longitude, *CENTER) < radius_km
+    has_campus_map = demo and distance_km(latitude, longitude, *CENTER) < radius_km
+    nodes, edges = (NODES, EDGES) if has_campus_map else ([], [])
+    if walking_map:
+        try:
+            nodes, edges = walking_graph(latitude, longitude, radius_km, int(time.time() // 3600))
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            raise HTTPException(503, "Nearby walking paths could not be downloaded") from exc
     data.update(schema_version=1, synthetic=demo, latitude=latitude, longitude=longitude,
-                radius_km=radius_km, nodes=NODES if has_demo_map else [],
-                edges=EDGES if has_demo_map else [])
+                radius_km=radius_km, nodes=nodes, edges=edges)
     body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
     etag = '"' + hashlib.sha256(body).hexdigest() + '"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache"}

@@ -7,6 +7,7 @@ from app.database.session import Settings
 from app.main import create_app
 from app.services.demo import CENTER, demo_observations
 from app.services.scoring import cells_for, recommendations
+from app.services.walking_map import build_graph
 
 
 def test_ingestion_and_queries(tmp_path):
@@ -55,3 +56,19 @@ def test_scoring_excludes_old_and_inaccurate_support():
     assert not recommendations(cells, *CENTER, 5, now + timedelta(days=31))
     assert all(cell["score"] is None for cell in cells_for(
         [dict(row, accuracy_m=150) for row in rows], now))
+
+
+def test_walking_graph_respects_radius_access_and_shared_osm_nodes():
+    elements = [
+        {"type": "node", "id": 1, "lat": 0, "lon": 0},
+        {"type": "node", "id": 2, "lat": 0, "lon": 0.001},
+        {"type": "node", "id": 3, "lat": 0, "lon": 0.002},
+        {"type": "node", "id": 4, "lat": 0, "lon": 0.04},
+        {"type": "way", "nodes": [1, 2, 4], "tags": {"highway": "footway"}},
+        {"type": "way", "nodes": [2, 3], "tags": {"highway": "footway", "access": "private"}},
+    ]
+    nodes, edges = build_graph(elements, 0, 0, 2)
+    assert len(edges) > 1
+    assert (0, 0.001) in nodes
+    assert (0, 0.002) not in nodes
+    assert (0, 0.04) not in nodes

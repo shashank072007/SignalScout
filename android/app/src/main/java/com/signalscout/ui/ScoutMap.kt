@@ -78,9 +78,11 @@ private fun overlay(cells: List<Cell>, samples: List<Observation>, region: Regio
         features.put(feature("cell", "Polygon", JSONArray().put(line(boundary)), color))
     }
     samples.distinctBy { Point(it.latitude, it.longitude) }.forEach { features.put(feature("sample", "Point", coords(Point(it.latitude, it.longitude)))) }
-    if (region != null) {
+    if (region != null && region.edges.isNotEmpty()) {
         val nodes = region.roads
-        region.edges.forEach { edge -> features.put(feature("road", "LineString", line(edge.map { nodes[it] }))) }
+        val segments = JSONArray()
+        region.edges.forEach { edge -> segments.put(line(edge.map { nodes[it] })) }
+        features.put(feature("road", "MultiLineString", segments))
     }
     return collection(features)
 }

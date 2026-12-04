@@ -26,6 +26,7 @@ interface ScoutApi {
     @GET("api/regions/download")
     suspend fun download(
         @Query("latitude") lat: Double, @Query("longitude") lon: Double,
+        @Query("radius_km") radiusKm: Double, @Query("walking_map") walkingMap: Boolean,
         @Query("demo") demo: Boolean, @Header("If-None-Match") etag: String?,
     ): Response<ResponseBody>
 
@@ -44,7 +45,8 @@ class ScoutRepository private constructor(private val context: Context) {
         rows.mapNotNull { row -> runCatching { row to json.decodeFromString<Region>(row.body) }.getOrNull() }
     }.flowOn(Dispatchers.Default)
 
-    private val http = OkHttpClient.Builder().callTimeout(25, TimeUnit.SECONDS)
+    private val http = OkHttpClient.Builder().callTimeout(55, TimeUnit.SECONDS)
+        .readTimeout(50, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build()
 
     private fun api(preferences: Preferences) = Retrofit.Builder().baseUrl(preferences.endpoint)
@@ -55,12 +57,15 @@ class ScoutRepository private constructor(private val context: Context) {
                         progress: suspend (String) -> Unit): String = downloads.withLock {
         val pref = settings.read()
         // Snap nearby fixes to the same region to avoid overlapping downloads.
-        val (lat, lon) = if (demo) demoPoint else point.preloadCenter()
-        val key = "$demo:$lat:$lon"
+        val walkingMap = !demo && manual
+        val (lat, lon) = if (demo) demoPoint else if (walkingMap) point else point.preloadCenter()
+        val radius = if (demo) 5.0 else OFFLINE_SEARCH_KM
+        val key = if (demo) "true:$lat:$lon" else "$walkingMap:$radius:$lat:$lon"
         val old = dao.region(key)
         val now = System.currentTimeMillis()
         if (!manual && old != null && now - old.checkedAt < DAY) return@withLock "Region current"
-        val response = api(pref).download(lat, lon, demo, old?.etag)
+        if (walkingMap) progress("Fetching nearby walking paths")
+        val response = api(pref).download(lat, lon, radius, walkingMap, demo, old?.etag)
         val replacement = if (response.code() == 304 && old != null) {
             response.errorBody()?.close()
             old.copy(checkedAt = now)

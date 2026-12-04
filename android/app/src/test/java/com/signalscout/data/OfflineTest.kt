@@ -12,10 +12,11 @@ class OfflineTest {
             cell("other carrier", origin.lon + 0.003, 95, 0, "Other"),
             cell("closest eligible", origin.lon + 0.004, 70, 0),
             cell("stronger but farther", origin.lon + 0.006, 95, 0),
-            cell("outside radius", origin.lon + 0.02, 100, 0),
+            cell("outside radius", origin.lon + 0.012, 100, 0),
         )
         assertEquals("closest eligible", nearestStrongSignal(entries, origin, "demo")?.cell?.id)
         assertNull(nearestStrongSignal(entries, origin, "Unknown"))
+        assertNull(nearestStrongSignal(entries.takeLast(1), origin, "Demo"))
     }
 
     @Test fun liveGuidanceUpdatesDistanceAndBearing() {
