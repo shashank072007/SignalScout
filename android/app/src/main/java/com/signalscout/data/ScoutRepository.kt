@@ -32,6 +32,9 @@ interface ScoutApi {
 
     @POST("api/observations")
     suspend fun send(@Body sample: Observation): Response<Unit>
+
+    @POST("api/observations/batch")
+    suspend fun sendBatch(@Body samples: List<Observation>): Response<Unit>
 }
 
 class ScoutRepository private constructor(private val context: Context) {
@@ -56,9 +59,13 @@ class ScoutRepository private constructor(private val context: Context) {
     suspend fun preload(point: Point, demo: Boolean, manual: Boolean,
                         progress: suspend (String) -> Unit): String = downloads.withLock {
         val pref = settings.read()
-        // Snap nearby fixes to the same region to avoid overlapping downloads.
+        // Snap nearby fixes to the same region to avoid overlapping downloads and improve ETag reuse.
         val walkingMap = !demo && manual
-        val (lat, lon) = if (demo) demoPoint else if (walkingMap) point else point.preloadCenter()
+        val (lat, lon) = when {
+            demo -> demoPoint
+            walkingMap -> Point(kotlin.math.round(point.lat * 500) / 500, kotlin.math.round(point.lon * 500) / 500)
+            else -> point.preloadCenter()
+        }
         val radius = if (demo) 5.0 else OFFLINE_SEARCH_KM
         val key = if (demo) "true:$lat:$lon" else "$walkingMap:$radius:$lat:$lon"
         val old = dao.region(key)
@@ -130,11 +137,28 @@ class ScoutRepository private constructor(private val context: Context) {
         if (!pref.contribute) return
         expireSamples()
         while (settings.read().let { it.contribute && it.endpoint == pref.endpoint }) {
-            val next = dao.next() ?: return
-            val response = api(pref).send(json.decodeFromString<Observation>(next.body))
+            val batch = dao.nextBatch(50)
+            if (batch.isEmpty()) return
+            val decoded = batch.mapNotNull { row ->
+                runCatching { row to json.decodeFromString<Observation>(row.body) }.getOrNull()
+            }
+            if (decoded.isEmpty()) {
+                dao.sentBatch(batch.map { it.id })
+                continue
+            }
+            val response = api(pref).sendBatch(decoded.map { it.second })
             response.errorBody()?.close()
             when {
-                response.isSuccessful -> dao.sent(next.id)
+                response.isSuccessful -> dao.sentBatch(batch.map { it.id })
+                response.code() == 422 -> {
+                    // Fall back to individual sends so one rejected sample does not block valid ones.
+                    for ((row, obs) in decoded) {
+                        val single = api(pref).send(obs)
+                        single.errorBody()?.close()
+                        if (single.isSuccessful || single.code() == 422) dao.sent(row.id)
+                        else throw HttpException(single)
+                    }
+                }
                 else -> throw HttpException(response)
             }
         }

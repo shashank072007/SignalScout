@@ -25,9 +25,11 @@ interface ScoutDao {
     @Query("DELETE FROM CachedRegion") suspend fun clearRegions()
     @Query("SELECT COUNT(*) FROM PendingSample") fun watchPending(): Flow<Int>
     @Query("SELECT * FROM PendingSample ORDER BY createdAt LIMIT 1") suspend fun next(): PendingSample?
+    @Query("SELECT * FROM PendingSample ORDER BY createdAt LIMIT :limit") suspend fun nextBatch(limit: Int): List<PendingSample>
     @Query("DELETE FROM PendingSample WHERE createdAt < :before") suspend fun expire(before: Long)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun enqueue(sample: PendingSample)
     @Query("DELETE FROM PendingSample WHERE id = :id") suspend fun sent(id: String)
+    @Query("DELETE FROM PendingSample WHERE id IN (:ids)") suspend fun sentBatch(ids: List<String>)
     @Query("DELETE FROM PendingSample") suspend fun clearPending()
 }
 

@@ -81,8 +81,12 @@ private fun overlay(cells: List<Cell>, samples: List<Observation>, region: Regio
     if (region != null && region.edges.isNotEmpty()) {
         val nodes = region.roads
         val segments = JSONArray()
-        region.edges.forEach { edge -> segments.put(line(edge.map { nodes[it] })) }
-        features.put(feature("road", "MultiLineString", segments))
+        region.edges.forEach { edge ->
+            if (edge.size >= 2 && edge.all { it in nodes.indices }) {
+                segments.put(line(edge.map { nodes[it] }))
+            }
+        }
+        if (segments.length() > 0) features.put(feature("road", "MultiLineString", segments))
     }
     return collection(features)
 }

@@ -87,9 +87,15 @@ fun ScoutApp() {
         .filter { it.edges.isNotEmpty() }
         .minByOrNull { origin?.distance(it.center) ?: 0.0 }
     val advice = remember(filtered, origin, operator) { recommend(filtered, origin, operator) }
-    val path by produceState(emptyList<Point>(), routingRegion, origin, target) {
-        value = withContext(Dispatchers.Default) { route(routingRegion, origin, target) }
+    val routeResult by produceState(RouteResult(emptyList()), routingRegion, origin, target) {
+        value = withContext(Dispatchers.Default) { routeWithStatus(routingRegion, origin, target) }
     }
+    val path = routeResult.points
+    val readiness = remember(routingRegion, region, selected, origin) {
+        evaluateReadiness(routingRegion ?: region, selected?.first?.checkedAt, origin)
+    }
+    val airplaneMode = isAirplaneModeOn(context)
+    val fineLocation = hasFineLocation(context)
     val bytes = cached.sumOf { it.first.bytes }
     val snackbar = remember { SnackbarHostState() }
     val preloadCenter = position?.takeIf { currentFix?.hasAccuracy() == true && currentFix.accuracy <= 100 }?.preloadCenter()
@@ -298,12 +304,18 @@ fun ScoutApp() {
                                 Text(if (locating) "Getting location…" else if (position != null)
                                     "${number(position.lat, 5)}, ${number(position.lon, 5)}"
                                     else if (allowed) "Waiting for a current GPS fix" else "GPS position unavailable")
-                                if (currentFix?.hasAccuracy() == true) Text("Accuracy ±${number(currentFix.accuracy.toDouble(), 0)} m · ${fixAge}s ago")
+                                if (currentFix?.hasAccuracy() == true) {
+                                    Text("Accuracy ±${number(currentFix.accuracy.toDouble(), 0)} m (${if (fineLocation) "precise" else "approximate"}) · ${fixAge}s ago")
+                                }
                                 Text("${connection.transport} · ${connection.internetStatus}${if (connection.connected && !connection.unmetered) " · metered" else ""}")
-                                Text("${signal.operator ?: "Operator unavailable"} · ${signal.technology ?: "Technology unavailable"}")
-                                Text(signal.dbm?.let { "$it dBm reported by the serving cell · ${signal.ageSeconds}s ago" } ?: "Fresh serving-cell signal unavailable")
-                                signal.rsrp?.let { Text("Reference signal power (RSRP): $it dBm") }
-                                signal.rsrq?.let { Text("Reference signal quality (RSRQ): $it dB") }
+                                if (airplaneMode) {
+                                    Text("Airplane mode enabled · cellular radio is off")
+                                } else {
+                                    Text("${signal.operator ?: "Operator unavailable"} · ${signal.technology ?: "Technology unavailable"}")
+                                    Text(signal.dbm?.let { "$it dBm reported by the serving cell · ${signal.ageSeconds}s ago" } ?: "Fresh serving-cell signal unavailable")
+                                    signal.rsrp?.let { Text("Reference signal power (RSRP): $it dBm") }
+                                    signal.rsrq?.let { Text("Reference signal quality (RSRQ): $it dB") }
+                                }
                                 Text("Cellular readings describe the radio link. Internet status describes the active connection, which may be Wi-Fi.")
                                 OutlinedButton(onClick = {
                                     if (hasLocation(context)) scope.launch { refresh() } else askLocation()
@@ -322,7 +334,11 @@ fun ScoutApp() {
                             }
                             Panel("Offline readiness") {
                                 Text(if (preferences.standby) "Smart Standby is on" else "Smart Standby is off")
-                                Text(if (region == null) "No cached package covers this position" else "${cellList.size} cached cells")
+                                Text(readiness.summary)
+                                if (region != null) {
+                                    Text("${cellList.size} cached cells · ${region.observations.size} observations" +
+                                        if (readiness.hasWalkingGraph) " · ${routingRegion?.nodes?.size ?: 0} path nodes (${readiness.graphComponents} components)" else "")
+                                }
                                 Text(if (tracking) "Journey Protection running" else "Journey Protection stopped")
                                 Button(onClick = { tab = 3 }) { Text("Journey controls") }
                                 OutlinedButton(onClick = { tab = 1 }) { Text("Open connectivity map") }
@@ -335,7 +351,7 @@ fun ScoutApp() {
                             Toggle("Follow position", "Keep the map centered as your position updates.", follow) { follow = it }
                             ScoutMap(Modifier.fillMaxWidth().height(370.dp), routingRegion ?: region, filtered, samples, origin, path,
                                 currentFix?.accuracy?.takeUnless { demo }, target?.takeUnless { demo || path.isNotEmpty() }, follow)
-                            NavigationReadout(origin, target, path, demo)
+                            NavigationReadout(origin, target, path, demo, routeResult.failureReason)
                             GoogleDirections(target)
                             if (demo && path.size > 1) OutlinedButton(onClick = {
                                 demoLat = path[1].lat
@@ -377,8 +393,8 @@ fun ScoutApp() {
                                 Text(selected?.let { (row, data) ->
                                     "${number(data.center.lat, 4)}, ${number(data.center.lon, 4)} · refreshed ${iso(row.checkedAt)}"
                                 } ?: "No cached package for this position")
-                                Text("Telemetry: ${region?.observations?.size ?: 0} cached samples")
-                                Text(if (routingRegion != null) "Offline walking paths cached"
+                                Text("Telemetry: ${region?.observations?.size ?: 0} cached samples · ${if (readiness.isFresh) "fresh" else "stale (>7 days)"}")
+                                Text(if (routingRegion != null) "Offline walking paths cached (${routingRegion.nodes.size} nodes, ${readiness.graphComponents} connected components)"
                                     else "No offline walking paths cached")
                                 Text("${number(bytes / 1024.0, 1)} KB · ${cached.size} stored packages")
                                 Button(enabled = origin != null && !simulatedOffline, onClick = {
@@ -421,10 +437,10 @@ fun ScoutApp() {
                             Section("Journey Protection", "Foreground tracking prepares regional data as you move.")
                             Panel("Journey status") {
                                 Text(if (tracking) "Tracking active" else "Tracking stopped")
-                                Text(if (region == null) "Offline readiness: no cached region" else "Offline readiness: package cached")
+                                Text("Offline readiness: ${readiness.summary}")
                                 Text(target?.let { "Destination: ${number(it.lat, 4)}, ${number(it.lon, 4)}" }
                                     ?: "Select a destination from Offline Assistance.")
-                                NavigationReadout(origin, target, path, demo)
+                                NavigationReadout(origin, target, path, demo, routeResult.failureReason)
                                 GoogleDirections(target)
                                 if (!demo) DestinationEditor(target, ::selectTarget)
                                 val weak = cellList.filter { it.score != null && it.score < 40 && ageDays(it.observed_at) <= 30 }

@@ -67,6 +67,13 @@ fun hasLocation(context: Context) = listOf(Manifest.permission.ACCESS_COARSE_LOC
     ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
 }
 
+fun hasFineLocation(context: Context) =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+fun isAirplaneModeOn(context: Context): Boolean = runCatching {
+    android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) != 0
+}.getOrDefault(false)
+
 fun Location.point() = Point(latitude, longitude)
 
 fun Location.ageMillis() = (SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos) / 1_000_000

@@ -21,6 +21,10 @@ class JourneyService : Service() {
     private var tracking = false
     private val updates = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
+            if (!hasLocation(this@JourneyService)) {
+                stopSelf()
+                return
+            }
             val fix = result.lastLocation ?: return
             if (fix.ageMillis() !in 0..15_000) return
             position.value = fix
@@ -41,6 +45,19 @@ class JourneyService : Service() {
         }
     }
 
+    private fun buildNotification(): Notification {
+        val pendingFlags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), pendingFlags)
+        val stop = PendingIntent.getService(this, 2, Intent(this, JourneyService::class.java).setAction("stop"), pendingFlags)
+        val text = if (destination != null) "Preparing connectivity along your route" else "Preparing nearby connectivity data"
+        return NotificationCompat.Builder(this, "journey")
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentTitle("Journey Protection active")
+            .setContentText(text)
+            .setOngoing(true).setContentIntent(open)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop).build()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     @SuppressLint("MissingPermission")
@@ -54,21 +71,15 @@ class JourneyService : Service() {
         } else null
         if (destination != nextDestination) previousRegion = null
         destination = nextDestination
-        if (tracking) return START_NOT_STICKY
+        if (tracking) {
+            getSystemService(NotificationManager::class.java)?.notify(10, buildNotification())
+            return START_NOT_STICKY
+        }
         try {
             val manager = getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
                 NotificationChannel("journey", "Journey Protection", NotificationManager.IMPORTANCE_LOW))
-            val pendingFlags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java), pendingFlags)
-            val stop = PendingIntent.getService(this, 2, Intent(this, JourneyService::class.java).setAction("stop"), pendingFlags)
-            val notification = NotificationCompat.Builder(this, "journey")
-                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-                .setContentTitle("Journey Protection active")
-                .setContentText("Preparing nearby connectivity data")
-                .setOngoing(true).setContentIntent(open)
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop).build()
-            ServiceCompat.startForeground(this, 10, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            ServiceCompat.startForeground(this, 10, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             fused.requestLocationUpdates(trackingRequest(precise = true), updates, Looper.getMainLooper())
                 .addOnFailureListener { stopSelf() }
             tracking = true

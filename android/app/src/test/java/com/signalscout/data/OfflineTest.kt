@@ -52,4 +52,61 @@ class OfflineTest {
         assertTrue(route(region, region.roads.first(), region.roads.last()).isEmpty())
         assertTrue(route(region, Point(0.0, 0.0), region.roads[2]).isEmpty())
     }
+
+    @Test fun routerMultiCandidateSnappingAndFailureReasons() {
+        // Node 0-1 is a disconnected stub right at origin; Node 2-3-4 is connected 40m away.
+        val stubStart = Point(12.9725, 77.5925)
+        val mainStart = stubStart.offset(0.04, 90.0)
+        val mainMid = mainStart.offset(0.1, 0.0)
+        val mainEnd = mainMid.offset(0.1, 90.0)
+        val islandEnd = Point(12.9800, 77.6000)
+        val region = Region(
+            1, false, stubStart.lat, stubStart.lon, 1.0, emptyList(), emptyList(),
+            listOf(
+                listOf(stubStart.lat, stubStart.lon),
+                listOf(stubStart.offset(0.02, 180.0).lat, stubStart.offset(0.02, 180.0).lon),
+                listOf(mainStart.lat, mainStart.lon),
+                listOf(mainMid.lat, mainMid.lon),
+                listOf(mainEnd.lat, mainEnd.lon),
+                listOf(islandEnd.lat, islandEnd.lon),
+            ),
+            listOf(listOf(0, 1), listOf(2, 3), listOf(3, 4), listOf(99, 100)),
+        )
+        assertEquals(2, graphComponentCount(region))
+
+        val res = routeWithStatus(region, stubStart, mainEnd)
+        assertEquals(listOf(mainStart, mainMid, mainEnd), res.points)
+        assertNull(res.failureReason)
+
+        val disconnected = routeWithStatus(region, stubStart, islandEnd)
+        assertTrue(disconnected.points.isEmpty())
+        assertTrue(disconnected.failureReason?.contains("disconnected") == true)
+
+        val far = routeWithStatus(region, Point(0.0, 0.0), mainEnd)
+        assertTrue(far.points.isEmpty())
+        assertTrue(far.failureReason?.contains("60 m") == true)
+
+        val empty = routeWithStatus(null, stubStart, mainEnd)
+        assertTrue(empty.points.isEmpty())
+        assertNotNull(empty.failureReason)
+    }
+
+    @Test fun readinessSeparatesTelemetryGraphAndFreshness() {
+        val now = System.currentTimeMillis()
+        val obs = Observation("1", demoPoint.lat, demoPoint.lon, "Demo", "LTE", -85, 10f, iso(now))
+        val c = cell("c1", demoPoint.lon, 80, 0)
+        val graphOnly = Region(1, false, demoPoint.lat, demoPoint.lon, 1.0, emptyList(), emptyList(),
+            listOf(listOf(demoPoint.lat, demoPoint.lon), listOf(demoPoint.lat + 0.001, demoPoint.lon)),
+            listOf(listOf(0, 1)))
+        val r1 = evaluateReadiness(graphOnly, now, demoPoint)
+        assertFalse(r1.hasTelemetry)
+        assertTrue(r1.hasWalkingGraph)
+        assertEquals(1, r1.graphComponents)
+        assertTrue(r1.originNearGraph)
+
+        val full = graphOnly.copy(cells = listOf(c), observations = listOf(obs))
+        val r2 = evaluateReadiness(full, now - 10 * DAY, demoPoint)
+        assertTrue(r2.hasTelemetry)
+        assertFalse(r2.isFresh)
+    }
 }

@@ -14,12 +14,13 @@ import java.util.Locale
 fun number(amount: Double, digits: Int = 2): String = "%.${digits}f".format(Locale.US, amount)
 
 @Composable
-fun NavigationReadout(origin: Point?, target: Point?, route: List<Point>, demo: Boolean) {
+fun NavigationReadout(origin: Point?, target: Point?, route: List<Point>, demo: Boolean,
+                      failureReason: String? = null) {
     if (origin == null || target == null) return
     if (!demo && route.size > 1) {
         val remaining = route.zipWithNext { a, b -> a.distance(b) }.sum()
         Text("${number(remaining)} km along mapped walking paths")
-        Text("Offline OpenStreetMap route. Check campus gates and path access on the ground.")
+        Text("Offline OpenStreetMap route polyline. Verify gates and path access on the ground.")
         return
     }
     if (demo) {
@@ -27,7 +28,7 @@ fun NavigationReadout(origin: Point?, target: Point?, route: List<Point>, demo: 
             val remaining = route.zipWithNext { a, b -> a.distance(b) }.sum()
             Text("${number(remaining)} km remaining on the synthetic route")
         } else {
-            Text(if (origin.distance(target) <= 0.05) "Demo destination reached" else "No synthetic route at this position")
+            Text(if (origin.distance(target) <= 0.05) "Demo destination reached" else failureReason ?: "No synthetic route at this position")
         }
         return
     }
@@ -37,7 +38,8 @@ fun NavigationReadout(origin: Point?, target: Point?, route: List<Point>, demo: 
     val distance = origin.distance(target)
     Text(if (distance >= 0.02) "${number(distance)} km straight line · $direction ${number(bearing, 0)}°"
         else "Within 20 m of the destination based on current GPS")
-    Text("Straight-line guidance only. Follow safe roads and paths.")
+    Text(failureReason?.let { "$it · showing straight-line guidance only." }
+        ?: "Straight-line guidance only. Follow safe roads and paths.")
 }
 
 @Composable
