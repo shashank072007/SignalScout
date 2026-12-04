@@ -39,6 +39,16 @@
 | Change backend URL | Previously cached packages and pending samples are cleared to keep different server datasets separate. |
 | App reopened after download | Offline package and route graph remain available in Room. |
 
+## Physical Device Field Test Checklist
+
+Run these tests on a physical Android phone after installing `app-debug.apk`:
+
+- **TEST A — Installation**: Install the latest APK, grant Precise Location and Notification permissions, verify live GPS coordinates/accuracy on **Home**, and verify serving-cell operator, technology, and dBm (separate from internet status).
+- **TEST B — Walking Map**: With the backend connected, tap **Preload → Download nearby 1 km**. Walk along mapped paths, verify route polyline and distance in **Map** and **Offline**, test snapping within 60 m, and verify clear failure messaging when endpoints are >60 m away or disconnected.
+- **TEST C — Connectivity**: Opt into manual sample contribution in **Settings**, save real observations at multiple locations, verify timestamps and operator filtering, and compare recommended locations with actual measurements upon arrival (checking internet usability separately from radio dBm).
+- **TEST D — Offline**: Preload the area, then disable Wi-Fi and mobile data. Verify **OFFLINE MODE** banner, live GPS, cached map overlay, cached observations, nearby recommendations, and offline route calculation. Force-close and restart the app while offline and verify all cached data persists.
+- **TEST E — Reconnection**: Re-enable internet, verify queued observations drain via batch sync in **Settings** (`0 pending samples`), check `GET /api/stats` increases, and verify duplicate UUIDs are ignored.
+
 ## Verification record
 
 - The debug APK built successfully. The Android unit tests cover ranked recommendations and routing on the local graph.

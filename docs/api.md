@@ -9,7 +9,7 @@ The development backend serves OpenAPI at `/openapi.json` and interactive docs a
 | POST /api/observations/batch | An array of 1–100 samples with idempotent UUIDs. |
 | GET /api/connectivity/nearby | `latitude`, `longitude`, optional `radius_km` (up to 25), `operator`, and `demo`. Returns observations, historical cells and ranked recommendations. |
 | GET /api/connectivity/region | `south`, `west`, `north`, `east`, optional `operator` and `demo`. Bounds may span up to two degrees. |
-| GET /api/regions/download | Same location and radius as nearby, plus optional `demo`. Returns a versioned package, with synthetic road graph where covered. Supports `If-None-Match` and HTTP 304. |
+| GET /api/regions/download | Same location and radius as nearby, plus optional `demo` and `walking_map` (`walking_map=true` requires `demo=false` and `radius_km <= 1`). Returns a versioned package with `nodes`, `edges`, `graph_components`, and `largest_component_nodes`. Supports `If-None-Match` and HTTP 304. |
 | GET /api/operators | Optional `demo` selects synthetic operators. |
 | GET /api/stats | Measured counts and a separate demo observation count. |
 

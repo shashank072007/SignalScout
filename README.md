@@ -2,6 +2,7 @@
 
 SignalScout helps you find nearby places with promising historical mobile connectivity. It stores regional data in Room before you lose internet access. The bundled DSCE campus simulation includes labelled synthetic observations and a small offline road graph.
 
+- [Project status, architecture & verification](PROJECT_STATUS.md)
 - [Demo and phone test checklist](docs/demo.md)
 - [Architecture, database setup and limitations](docs/development.md)
 - [API reference](docs/api.md)
