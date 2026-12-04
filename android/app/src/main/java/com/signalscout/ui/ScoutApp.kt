@@ -54,6 +54,7 @@ fun ScoutApp() {
     var demoLat by rememberSaveable { mutableStateOf(demoPoint.lat) }
     var demoLon by rememberSaveable { mutableStateOf(demoPoint.lon) }
     var follow by rememberSaveable { mutableStateOf(true) }
+    var showTraiMap by rememberSaveable { mutableStateOf(false) }
     var simulatedOffline by rememberSaveable { mutableStateOf(false) }
     var operator by rememberSaveable { mutableStateOf<String?>(null) }
     var allowed by remember { mutableStateOf(hasLocation(context)) }
@@ -346,33 +347,44 @@ fun ScoutApp() {
                             }
                         }
                         1 -> {
-                            Section("Connectivity map", "Cells summarize historical readings. Dots show the underlying samples.")
-                            OperatorFilter(operators, operator) { operator = it }
-                            Toggle("Follow position", "Keep the map centered as your position updates.", follow) { follow = it }
-                            ScoutMap(Modifier.fillMaxWidth().height(370.dp), routingRegion ?: region, filtered, samples, origin, path,
-                                currentFix?.accuracy?.takeUnless { demo }, target?.takeUnless { demo || path.isNotEmpty() }, follow)
-                            NavigationReadout(origin, target, path, demo, routeResult.failureReason)
-                            GoogleDirections(target)
-                            if (demo && path.size > 1) OutlinedButton(onClick = {
-                                demoLat = path[1].lat
-                                demoLon = path[1].lon
-                            }) { Text("Advance demo position") }
-                            Text("Green: promising · Yellow: moderate · Red: weak · Grey: insufficient or stale")
-                            if (operator == null && operators.size > 1) Text("All operators view shows the strongest historical score in each cell.")
-                            Text(if (routingRegion != null) "Walking paths © OpenStreetMap contributors"
-                                else "Local connectivity overlay · offline street coverage unavailable")
-                            Panel("Coverage data and sources") {
-                                Text("Map colors show SignalScout measurements saved in this area. Green means promising historical readings; grey means unknown or stale. TRAI’s public maps show indicative user-test results or provider-predicted coverage, not guaranteed live signal strength.")
-                                OutlinedButton(onClick = {
-                                    openGoogle(android.net.Uri.parse("https://anubhav.trai.gov.in/citizen/my-speed/dashboard"))
-                                }) { Text("Explore TRAI network experience") }
+                            Section("Connectivity map", "Compare SignalScout readings with TRAI’s public network experience map.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (showTraiMap) OutlinedButton(onClick = { showTraiMap = false }) { Text("SignalScout map") }
+                                else Button(onClick = { showTraiMap = false }) { Text("SignalScout map") }
+                                if (showTraiMap) Button(onClick = { showTraiMap = true }) { Text("TRAI network map") }
+                                else OutlinedButton(onClick = { showTraiMap = true }) { Text("TRAI network map") }
+                            }
+                            if (showTraiMap) {
+                                Text("TRAI’s interactive map uses published, aggregated network tests. Choose the operator and coverage metric there; colors indicate reported experience, not a live reading from this phone.")
+                                TraiCoverageMap(Modifier.fillMaxWidth().height(540.dp))
                                 OutlinedButton(onClick = {
                                     openGoogle(android.net.Uri.parse("https://www.trai.gov.in/consumer-info/mobile-coverage-map/service-providers"))
-                                }) { Text("View official operator coverage maps") }
-                            }
-                            if (filtered.isEmpty()) Text("Unknown signal coverage here. No cached readings for this region and operator.")
-                            filtered.sortedByDescending { it.observed_at }.take(6).forEach { cell ->
-                                Text("${cell.operator} · ${cell.score?.let { "$it/100" } ?: "insufficient"} · ${cell.confidence} · ${cell.observed_at.take(10)}")
+                                }) { Text("Official operator coverage maps") }
+                            } else {
+                                OperatorFilter(operators, operator) { operator = it }
+                                Toggle("Follow position", "Keep the map centered as your position updates.", follow) { follow = it }
+                                ScoutMap(Modifier.fillMaxWidth().height(370.dp), routingRegion ?: region, filtered, samples, origin, path,
+                                    currentFix?.accuracy?.takeUnless { demo }, target?.takeUnless { demo || path.isNotEmpty() }, follow)
+                                NavigationReadout(origin, target, path, demo, routeResult.failureReason)
+                                GoogleDirections(target)
+                                if (demo && path.size > 1) OutlinedButton(onClick = {
+                                    demoLat = path[1].lat
+                                    demoLon = path[1].lon
+                                }) { Text("Advance demo position") }
+                                Text("Green: promising · Yellow: moderate · Red: weak · Grey: insufficient or stale")
+                                if (operator == null && operators.size > 1) Text("All operators view shows the strongest historical score in each cell.")
+                                Text(if (routingRegion != null) "Walking paths © OpenStreetMap contributors"
+                                    else "Local connectivity overlay · offline street coverage unavailable")
+                                Panel("Coverage data and sources") {
+                                    Text("Map colors show SignalScout measurements saved in this area. Green means promising historical readings; grey means unknown or stale. TRAI’s public map is an online reference and is not cached for offline use.")
+                                    OutlinedButton(onClick = {
+                                        showTraiMap = true
+                                    }) { Text("Show TRAI map here") }
+                                }
+                                if (filtered.isEmpty()) Text("Unknown signal coverage here. No cached readings for this region and operator.")
+                                filtered.sortedByDescending { it.observed_at }.take(6).forEach { cell ->
+                                    Text("${cell.operator} · ${cell.score?.let { "$it/100" } ?: "insufficient"} · ${cell.confidence} · ${cell.observed_at.take(10)}")
+                                }
                             }
                         }
                         2 -> {
