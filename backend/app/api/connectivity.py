@@ -17,7 +17,7 @@ from app.database.models import Observation
 from app.schemas.observation import ObservationIn
 from app.services.demo import CENTER, EDGES, NODES, demo_observations
 from app.services.scoring import cells_for, distance_km, recommendations
-from app.services.walking_map import walking_graph
+from app.services.walking_map import graph_components, walking_graph
 
 router = APIRouter(prefix="/api")
 Lat = Annotated[float, Query(ge=-90, le=90)]
@@ -123,8 +123,10 @@ def download(request: Request, latitude: Lat, longitude: Lon,
             nodes, edges = walking_graph(latitude, longitude, radius_km, int(time.time() // 3600))
         except (httpx.HTTPError, ValueError, KeyError) as exc:
             raise HTTPException(503, "Nearby walking paths could not be downloaded") from exc
+    components, largest = graph_components(nodes, edges)
     data.update(schema_version=1, synthetic=demo, latitude=latitude, longitude=longitude,
-                radius_km=radius_km, nodes=nodes, edges=edges)
+                radius_km=radius_km, nodes=nodes, edges=edges,
+                graph_components=components, largest_component_nodes=largest)
     body = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
     etag = '"' + hashlib.sha256(body).hexdigest() + '"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache"}

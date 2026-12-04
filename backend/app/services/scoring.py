@@ -26,7 +26,10 @@ def cells_for(observations, now=None):
         last = max(obs["observed_at"] for obs in group)
         samples = {}
         for obs in group:
-            age = max(0, (now - datetime.fromisoformat(obs["observed_at"])).total_seconds() / 86400)
+            parsed_at = datetime.fromisoformat(obs["observed_at"])
+            if parsed_at.tzinfo is None:
+                parsed_at = parsed_at.replace(tzinfo=UTC)
+            age = max(0, (now - parsed_at).total_seconds() / 86400)
             if obs["dbm"] is None or obs["accuracy_m"] > 100 or age > 30:
                 continue
             weight = (1 - obs["accuracy_m"] / 125) / (1 + age / 7)
@@ -48,7 +51,8 @@ def cells_for(observations, now=None):
         cells.append(dict(
             id=f"{x}:{y}:{operator}:{source}", latitude=round((y + 0.5) * size, 6),
             longitude=round((x + 0.5) * size, 6), operator=operator, source=source,
-            score=score, confidence=confidence, count=len(group), observed_at=last,
+            score=score, confidence=confidence, count=len(group), supporting_hours=len(samples),
+            observed_at=last,
             kind="historical" if score is not None else "insufficient",
             mean_dbm=round(sum(signals) / len(signals)) if signals else None,
         ))

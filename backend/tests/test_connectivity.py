@@ -1,13 +1,15 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+import httpx
 
 from app.database.session import Settings
 from app.main import create_app
 from app.services.demo import CENTER, demo_observations
 from app.services.scoring import cells_for, recommendations
-from app.services.walking_map import build_graph
+from app.services.walking_map import build_graph, graph_components, walking_graph
 
 
 def test_ingestion_and_queries(tmp_path):
@@ -72,3 +74,48 @@ def test_walking_graph_respects_radius_access_and_shared_osm_nodes():
     assert (0, 0.001) in nodes
     assert (0, 0.002) not in nodes
     assert (0, 0.04) not in nodes
+
+
+def test_walking_graph_filters_areas_indoor_and_barriers():
+    elements = [
+        {"type": "node", "id": 1, "lat": 0.0, "lon": 0.0},
+        {"type": "node", "id": 2, "lat": 0.0, "lon": 0.0005},
+        {"type": "node", "id": 3, "lat": 0.0, "lon": 0.001, "tags": {"barrier": "wall"}},
+        {"type": "node", "id": 4, "lat": 0.0, "lon": 0.0015, "tags": {"barrier": "gate", "access": "private"}},
+        {"type": "node", "id": 5, "lat": 0.0005, "lon": 0.0},
+        {"type": "node", "id": 6, "lat": 0.0005, "lon": 0.0005},
+        {"type": "way", "nodes": [1, 2], "tags": {"highway": "footway"}},
+        {"type": "way", "nodes": [2, 3], "tags": {"highway": "footway"}},
+        {"type": "way", "nodes": [2, 4], "tags": {"highway": "footway"}},
+        {"type": "way", "nodes": [1, 5, 6, 1], "tags": {"highway": "pedestrian", "area": "yes"}},
+        {"type": "way", "nodes": [5, 6], "tags": {"highway": "corridor", "indoor": "yes"}},
+    ]
+    nodes, edges = build_graph(elements, 0.0, 0.0, 1.0)
+    assert (0.0, 0.0005) in nodes
+    assert (0.0, 0.001) not in nodes
+    assert (0.0, 0.0015) not in nodes
+    assert (0.0005, 0.0) not in nodes
+    components, largest = graph_components(nodes, edges)
+    assert components == 1
+    assert largest == len(nodes)
+
+
+def test_graph_components_detects_disconnected_islands():
+    nodes = [(0.0, 0.0), (0.0, 0.001), (0.01, 0.01), (0.01, 0.011)]
+    edges = [(0, 1), (2, 3)]
+    components, largest = graph_components(nodes, edges)
+    assert components == 2
+    assert largest == 2
+
+
+def test_download_validation_and_downloader_failure(tmp_path):
+    app = create_app(Settings(database_url=f"sqlite:///{tmp_path / 'test.db'}"))
+    lat, lon = CENTER
+    with TestClient(app) as client:
+        assert client.get("/api/regions/download", params=dict(latitude=lat, longitude=lon, radius_km=2, walking_map=True)).status_code == 422
+        assert client.get("/api/connectivity/region", params=dict(south=13, west=77, north=12, east=78)).status_code == 422
+        assert client.post("/api/observations/batch", json=[]).status_code == 422
+        with patch("app.services.walking_map.httpx.get", side_effect=httpx.ConnectTimeout("timeout")), \
+             patch("app.services.walking_map.time.sleep"):
+            resp = client.get("/api/regions/download", params=dict(latitude=lat + 0.1, longitude=lon + 0.1, radius_km=1, walking_map=True))
+            assert resp.status_code == 503

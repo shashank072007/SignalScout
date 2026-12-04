@@ -1,4 +1,4 @@
-from sqlalchemy import Float, Integer, String
+from sqlalchemy import Float, Index, Integer, String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -8,6 +8,10 @@ class Base(DeclarativeBase):
 
 class Observation(Base):
     __tablename__ = "observations"
+    __table_args__ = (
+        Index("ix_observations_lat_lon", "latitude", "longitude"),
+        Index("ix_observations_operator_observed_at", "operator", "observed_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     latitude: Mapped[float] = mapped_column(Float, index=True)
