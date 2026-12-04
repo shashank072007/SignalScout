@@ -119,7 +119,8 @@ suspend fun currentLocation(context: Context): Location? = withTimeoutOrNull(20_
 
 private fun com.google.android.gms.tasks.Task<Location>.resultOrNull() = if (isSuccessful) result else null
 
-data class Radio(val operator: String?, val technology: String?, val dbm: Int?, val ageSeconds: Long? = null) {
+data class Radio(val operator: String?, val technology: String?, val dbm: Int?, val ageSeconds: Long? = null,
+                 val rsrp: Int? = null, val rsrq: Int? = null) {
     fun observation(location: Location): Observation? {
         if (operator == null || dbm == null || location.accuracy !in 0.1f..100f ||
             location.ageMillis() !in 0..30_000 || (ageSeconds ?: Long.MAX_VALUE) > 30) return null
@@ -172,5 +173,13 @@ suspend fun radio(context: Context, refreshCells: Boolean = false): Radio {
     }
     val dbm = fromCell?.second?.takeIf { it in -160..-20 }
     val age = serving?.let { (SystemClock.elapsedRealtimeNanos() - it.timeStamp) / 1_000_000_000 }
-    return Radio(operator, fromCell?.first, dbm, age)
+    val quality = when {
+        Build.VERSION.SDK_INT >= 29 && serving is CellInfoNr ->
+            (serving.cellSignalStrength as? CellSignalStrengthNr)?.let { it.ssRsrp to it.ssRsrq }
+        Build.VERSION.SDK_INT >= 26 && serving is CellInfoLte ->
+            serving.cellSignalStrength.let { it.rsrp to it.rsrq }
+        else -> null
+    }
+    return Radio(operator, fromCell?.first, dbm, age,
+        quality?.first?.takeIf { it in -160..-40 }, quality?.second?.takeIf { it in -50..20 })
 }

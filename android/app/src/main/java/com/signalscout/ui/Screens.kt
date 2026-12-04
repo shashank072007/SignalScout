@@ -102,9 +102,9 @@ fun Recommendations(items: List<Candidate>, routeAvailable: (Candidate) -> Boole
     items.take(8).forEach { entry ->
         val cell = entry.cell
         Panel("${cell.operator} · ${number(entry.distance, 1)} km") {
-            Text("Historical score ${cell.score}/100 · ${cell.confidence} confidence")
+            Text("Historical score ${cell.score}/100 · ${cell.confidence} evidence")
             Text("${cell.mean_dbm?.let { "$it dBm" } ?: "Signal unavailable"} · ${cell.count} observations")
-            Text("Latest: ${cell.observed_at.take(16).replace('T', ' ')} UTC")
+            Text("Latest supporting reading: ${cell.observed_at.take(16).replace('T', ' ')} UTC")
             if (routeAvailable(entry)) Button(onClick = { select(entry, true) }) { Text("View offline route") }
             else Text("Offline road graph unavailable at these endpoints", style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = { select(entry, false) }) { Text("Set journey destination") }

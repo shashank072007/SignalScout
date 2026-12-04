@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class OfflineTest {
+    @Test fun nearestStrongSignalRequiresFreshLocalEvidenceForTheSameCarrier() {
+        val origin = demoPoint
+        val entries = listOf(
+            cell("weak", origin.lon + 0.001, 40, 0),
+            cell("old", origin.lon + 0.002, 95, 8),
+            cell("other carrier", origin.lon + 0.003, 95, 0, "Other"),
+            cell("closest eligible", origin.lon + 0.004, 70, 0),
+            cell("stronger but farther", origin.lon + 0.006, 95, 0),
+            cell("outside radius", origin.lon + 0.02, 100, 0),
+        )
+        assertEquals("closest eligible", nearestStrongSignal(entries, origin, "demo")?.cell?.id)
+        assertNull(nearestStrongSignal(entries, origin, "Unknown"))
+    }
+
     @Test fun liveGuidanceUpdatesDistanceAndBearing() {
         val target = Point(0.0, -179.99)
         val first = Point(0.0, 179.98)

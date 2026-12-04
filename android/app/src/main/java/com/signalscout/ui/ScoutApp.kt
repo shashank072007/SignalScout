@@ -75,14 +75,16 @@ fun ScoutApp() {
         region.synthetic == demo && origin?.let { it.distance(region.center) <= region.radius_km } == true
     }
     val selected = activePackages.minByOrNull { (_, region) -> origin?.distance(region.center) ?: 0.0 }
-    val cellList = activePackages.flatMap { it.second.cells }.distinctBy { it.id }
-    val operators = cellList.map { it.operator }.distinct().sorted()
-    val filtered = cellList.filter { operator == null || it.operator == operator }
-    val samples = activePackages.flatMap { it.second.observations }.distinctBy { it.id }
-        .filter { operator == null || it.operator == operator }
+    val cellList = remember(activePackages) { activePackages.flatMap { it.second.cells }.distinctBy { it.id } }
+    val operators = remember(cellList) { cellList.map { it.operator }.distinct().sorted() }
+    val filtered = remember(cellList, operator) { cellList.filter { operator == null || it.operator == operator } }
+    val samples = remember(activePackages, operator) {
+        activePackages.flatMap { it.second.observations }.distinctBy { it.id }
+            .filter { operator == null || it.operator == operator }
+    }
     val region = selected?.second
-    val advice = recommend(filtered, origin, operator)
-    val path = route(region, origin, target)
+    val advice = remember(filtered, origin, operator) { recommend(filtered, origin, operator) }
+    val path = remember(region, origin, target) { route(region, origin, target) }
     val bytes = cached.sumOf { it.first.bytes }
     val snackbar = remember { SnackbarHostState() }
     val preloadCenter = position?.takeIf { currentFix?.hasAccuracy() == true && currentFix.accuracy <= 100 }?.preloadCenter()
@@ -130,6 +132,36 @@ fun ScoutApp() {
             if (point != null) intent.putExtra("lat", point.lat).putExtra("lon", point.lon)
             context.startService(intent)
         }
+    }
+
+    fun openGoogle(uri: android.net.Uri) {
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+        try {
+            context.startActivity(Intent(intent).setPackage("com.google.android.apps.maps"))
+        } catch (_: android.content.ActivityNotFoundException) {
+            try { context.startActivity(intent) }
+            catch (_: android.content.ActivityNotFoundException) { message = "Google Maps is unavailable" }
+        }
+    }
+
+    fun openGoogleDirections(point: Point, mode: String) {
+        val uri = android.net.Uri.parse("https://www.google.com/maps/dir/").buildUpon()
+            .appendQueryParameter("api", "1")
+            .appendQueryParameter("destination", "${point.lat},${point.lon}")
+            .appendQueryParameter("travelmode", mode)
+            .appendQueryParameter("dir_action", "navigate").build()
+        openGoogle(uri)
+    }
+
+    @Composable
+    fun GoogleDirections(point: Point?) {
+        if (point == null || demo) return
+        if (online) {
+            Button(onClick = { openGoogleDirections(point, "walking") }) { Text("Walk with Google Maps") }
+        } else {
+            Text("Google Maps walking directions need internet. Offline driving requires an area downloaded in Google Maps.")
+        }
+        OutlinedButton(onClick = { openGoogleDirections(point, "driving") }) { Text("Drive with Google Maps") }
     }
 
     fun startJourney() {
@@ -265,7 +297,9 @@ fun ScoutApp() {
                                 Text("${connection.transport} · ${connection.internetStatus}${if (connection.connected && !connection.unmetered) " · metered" else ""}")
                                 Text("${signal.operator ?: "Operator unavailable"} · ${signal.technology ?: "Technology unavailable"}")
                                 Text(signal.dbm?.let { "$it dBm reported by the serving cell · ${signal.ageSeconds}s ago" } ?: "Fresh serving-cell signal unavailable")
-                                Text("Internet validation and cellular signal are measured separately.")
+                                signal.rsrp?.let { Text("Reference signal power (RSRP): $it dBm") }
+                                signal.rsrq?.let { Text("Reference signal quality (RSRQ): $it dB") }
+                                Text("Cellular readings describe the radio link. Internet status describes the active connection, which may be Wi-Fi.")
                                 OutlinedButton(onClick = {
                                     if (hasLocation(context)) scope.launch { refresh() } else askLocation()
                                 }, enabled = !locating) { Text(if (allowed) "Refresh measurement" else "Allow location") }
@@ -297,6 +331,7 @@ fun ScoutApp() {
                             ScoutMap(Modifier.fillMaxWidth().height(370.dp), region, filtered, samples, origin, path,
                                 currentFix?.accuracy?.takeUnless { demo }, target?.takeUnless { demo }, follow)
                             NavigationReadout(origin, target, path, demo)
+                            GoogleDirections(target)
                             if (demo && path.size > 1) OutlinedButton(onClick = {
                                 demoLat = path[1].lat
                                 demoLon = path[1].lon
@@ -305,13 +340,24 @@ fun ScoutApp() {
                             if (operator == null && operators.size > 1) Text("All operators view shows the strongest historical score in each cell.")
                             Text(if (region?.nodes?.isNotEmpty() == true) "Campus paths © OpenStreetMap contributors"
                                 else "Local connectivity overlay · offline street coverage unavailable")
-                            if (filtered.isEmpty()) Text("No cached cells for this region and operator.")
+                            if (filtered.isEmpty()) Text("Unknown signal coverage here. No cached readings for this region and operator.")
                             filtered.sortedByDescending { it.observed_at }.take(6).forEach { cell ->
                                 Text("${cell.operator} · ${cell.score?.let { "$it/100" } ?: "insufficient"} · ${cell.confidence} · ${cell.observed_at.take(10)}")
                             }
                         }
                         2 -> {
                             Section("Smart Preload", "Prepare the region while connected, then use the local cache.")
+                            if (!demo) Panel("Prepare Google Maps") {
+                                Text("Before going offline, center Google Maps here. Open your profile → Offline maps → Select your own map. Cover roughly 1 km around you and the roads you expect to drive, then tap Download.")
+                                OutlinedButton(enabled = position != null, onClick = {
+                                    position?.let {
+                                        openGoogle(android.net.Uri.parse("https://www.google.com/maps/@").buildUpon()
+                                            .appendQueryParameter("api", "1").appendQueryParameter("map_action", "map")
+                                            .appendQueryParameter("center", "${it.lat},${it.lon}")
+                                            .appendQueryParameter("zoom", "15").build())
+                                    }
+                                }) { Text("Open current area in Google Maps") }
+                            }
                             Panel("Region package") {
                                 val active = jobs.firstOrNull { it.state == WorkInfo.State.RUNNING }
                                     ?: jobs.firstOrNull { it.state == WorkInfo.State.ENQUEUED }
@@ -373,6 +419,7 @@ fun ScoutApp() {
                                 Text(target?.let { "Destination: ${number(it.lat, 4)}, ${number(it.lon, 4)}" }
                                     ?: "Select a destination from Offline Assistance.")
                                 NavigationReadout(origin, target, path, demo)
+                                GoogleDirections(target)
                                 if (!demo) DestinationEditor(target, ::selectTarget)
                                 val weak = cellList.filter { it.score != null && it.score < 40 && ageDays(it.observed_at) <= 30 }
                                     .filter { cell -> origin?.distance(cell.point)?.let { it <= 3 } == true }
@@ -388,8 +435,30 @@ fun ScoutApp() {
                             Section("Offline assistance", if (online) "Connected · recommendations still use locally cached data."
                                 else "Internet unavailable · using locally cached data.")
                             Text(origin?.let { "Position: ${number(it.lat, 5)}, ${number(it.lon, 5)}" } ?: "GPS position unavailable")
-                            Text("Historical observations are estimates of likely connectivity. Live service is not guaranteed.")
+                            Text("Historical scores rank past measurements. Only Home shows a current radio reading for your phone.")
                             OperatorFilter(operators, operator) { operator = it }
+                            if (!demo) {
+                                val carrier = operator ?: signal.operator
+                                val nearest = remember(cellList, position, carrier) {
+                                    if (position != null && carrier != null)
+                                        nearestStrongSignal(cellList, position, carrier) else null
+                                }
+                                Panel("Nearest promising signal · 1 km") {
+                                    when {
+                                        position == null -> Text("Waiting for a current GPS fix.")
+                                        carrier == null -> Text("Select your carrier to match cached readings.")
+                                        nearest == null -> Text("No recent, strong cached readings for $carrier within 1 km.")
+                                        else -> {
+                                            Text("$carrier · ${number(nearest.distance * 1000, 0)} m straight line · historical score ${nearest.cell.score}/100")
+                                            Button(onClick = {
+                                                selectTarget(nearest.cell.point)
+                                                openGoogleDirections(nearest.cell.point, if (online) "walking" else "driving")
+                                            }) { Text(if (online) "Walk to candidate in Google Maps" else "Drive to candidate in Google Maps") }
+                                        }
+                                    }
+                                    if (!online) Text("Google Maps offline driving requires the full route to be downloaded. Walking directions require internet.")
+                                }
+                            }
                             Recommendations(advice, { route(region, origin, it.cell.point).isNotEmpty() }) { candidate, showMap ->
                                 selectTarget(candidate.cell.point)
                                 tab = if (showMap) 1 else 3

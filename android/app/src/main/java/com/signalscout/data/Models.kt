@@ -74,6 +74,16 @@ data class Region(
 
 data class Candidate(val cell: Cell, val distance: Double)
 
+const val OFFLINE_SEARCH_KM = 1.0
+
+fun nearestStrongSignal(cells: List<Cell>, origin: Point, operator: String): Candidate? =
+    cells.asSequence()
+        .filter { it.operator.equals(operator, ignoreCase = true) }
+        .filter { (it.score ?: 0) >= 65 && it.count >= 3 && ageDays(it.observed_at) <= 7 }
+        .map { Candidate(it, origin.distance(it.point)) }
+        .filter { it.distance <= OFFLINE_SEARCH_KM }
+        .minWithOrNull(compareBy<Candidate> { it.distance }.thenByDescending { it.cell.score })
+
 fun recommend(cells: List<Cell>, origin: Point?, operator: String?): List<Candidate> {
     if (origin == null) return emptyList()
     return cells.asSequence()
@@ -91,7 +101,7 @@ fun route(region: Region?, start: Point?, end: Point?): List<Point> {
     val nodes = region.roads
     val first = nodes.indices.minByOrNull { nodes[it].distance(start) } ?: return emptyList()
     val last = nodes.indices.minByOrNull { nodes[it].distance(end) } ?: return emptyList()
-    if (nodes[first].distance(start) > 0.4 || nodes[last].distance(end) > 0.4 || first == last) return emptyList()
+    if (nodes[first].distance(start) > 0.025 || nodes[last].distance(end) > 0.045 || first == last) return emptyList()
     val costs = MutableList(nodes.size) { Double.POSITIVE_INFINITY }
     val previous = MutableList(nodes.size) { -1 }
     val remaining = nodes.indices.toMutableSet()
